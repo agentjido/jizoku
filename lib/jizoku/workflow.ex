@@ -253,13 +253,15 @@ defmodule Jizoku.Workflow do
   end
 
   defp build_definition!(env) do
-    steps = spark_steps(env.module)
+    dsl = Module.get_attribute(env.module, :spark_dsl_config)
+    entities = Spark.Dsl.Extension.get_entities(dsl, [:workflow])
+    steps = spark_steps(entities)
 
     definition = %{
-      definition_version: Info.definition_version(env.module),
-      triggers: spark_triggers(env.module),
+      definition_version: Spark.Dsl.Extension.get_opt(dsl, [:workflow], :version),
+      triggers: spark_triggers(entities),
       steps: steps,
-      transitions: spark_transitions(env.module),
+      transitions: spark_transitions(entities),
       retries: Validation.derive_retries(steps)
     }
 
@@ -275,18 +277,14 @@ defmodule Jizoku.Workflow do
     |> Map.put(:entry_step, Validation.entry_step!(definition, env))
   end
 
-  defp spark_entities(module) do
-    Spark.Dsl.Extension.get_entities(module, [:workflow])
-  end
-
-  defp spark_steps(module) do
-    module
-    |> Info.steps()
+  defp spark_steps(entities) do
+    entities
+    |> Enum.filter(&match?(%StepSpec{}, &1))
     |> Enum.map(fn %StepSpec{} = step ->
       step
       |> Map.from_struct()
       |> Map.take([:name, :module, :opts, :metadata])
-      |> maybe_drop_interop_metadata()
+      |> resolve_step_metadata()
       |> Map.reject(fn {_key, value} -> value in [nil, %{}] end)
     end)
   end
@@ -294,9 +292,8 @@ defmodule Jizoku.Workflow do
   defp maybe_drop_interop_metadata(%{metadata: %{contract: :jizoku_step}} = step), do: step
   defp maybe_drop_interop_metadata(step), do: Map.delete(step, :metadata)
 
-  defp spark_triggers(module) do
-    module
-    |> spark_entities()
+  defp spark_triggers(entities) do
+    entities
     |> Enum.filter(&match?(%TriggerSpec{}, &1))
     |> Enum.map(&trigger_definition/1)
   end
@@ -327,9 +324,8 @@ defmodule Jizoku.Workflow do
     |> Map.take([:name, :type, :opts])
   end
 
-  defp spark_transitions(module) do
-    module
-    |> spark_entities()
+  defp spark_transitions(entities) do
+    entities
     |> Enum.filter(&match?(%TransitionSpec{}, &1))
     |> Enum.map(&transition_definition/1)
   end
