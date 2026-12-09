@@ -1308,27 +1308,30 @@ defmodule Jizoku.WorkflowTest do
     end)
 
     for {version, step} <- [{"v1", :first}, {"v2", :second}] do
-      Code.with_diagnostics(fn ->
-        Code.compile_string("""
-        defmodule #{inspect(workflow)} do
-          use Jizoku.Workflow
+      {compiled_modules, _diagnostics} =
+        Code.with_diagnostics(fn ->
+          Code.compile_string("""
+          defmodule #{inspect(workflow)} do
+            use Jizoku.Workflow
 
-          workflow do
-            version #{inspect(version)}
+            workflow do
+              version #{inspect(version)}
 
-            trigger :manual do
-              manual()
+              trigger :manual do
+                manual()
+              end
+
+              step #{inspect(step)}, #{inspect(NativeStepContractWorkflow.LoadAccount)}
+              transition #{inspect(step)}, on: :ok, to: :complete
             end
-
-            step #{inspect(step)}, #{inspect(NativeStepContractWorkflow.LoadAccount)}
-            transition #{inspect(step)}, on: :ok, to: :complete
           end
-        end
-        """)
-      end)
+          """)
+        end)
+
+      compiled_workflow = compiled_module!(compiled_modules, workflow)
 
       assert %{definition_version: ^version, steps: [%{name: ^step}]} =
-               apply(workflow, :workflow_definition, [])
+               compiled_workflow.workflow_definition()
     end
   end
 
