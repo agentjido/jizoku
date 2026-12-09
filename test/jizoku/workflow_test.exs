@@ -1299,6 +1299,39 @@ defmodule Jizoku.WorkflowTest do
            ] = Jizoku.Workflow.Info.steps(NativeStepContractWorkflow)
   end
 
+  test "recompiling a loaded workflow uses the new declarations" do
+    workflow = __MODULE__.ReloadedWorkflow
+
+    on_exit(fn ->
+      :code.purge(workflow)
+      :code.delete(workflow)
+    end)
+
+    for {version, step} <- [{"v1", :first}, {"v2", :second}] do
+      Code.with_diagnostics(fn ->
+        Code.compile_string("""
+        defmodule #{inspect(workflow)} do
+          use Jizoku.Workflow
+
+          workflow do
+            version #{inspect(version)}
+
+            trigger :manual do
+              manual()
+            end
+
+            step #{inspect(step)}, #{inspect(NativeStepContractWorkflow.LoadAccount)}
+            transition #{inspect(step)}, on: :ok, to: :complete
+          end
+        end
+        """)
+      end)
+
+      assert %{definition_version: ^version, steps: [%{name: ^step}]} =
+               apply(workflow, :workflow_definition, [])
+    end
+  end
+
   test "resolves native step metadata when a step module is compiled after the workflow" do
     compiled_modules =
       Code.compile_string(
