@@ -580,6 +580,9 @@ defmodule Jizoku.Runtime.DispatchAgent do
   @doc """
   Extends the lease for a currently claimed attempt.
 
+  The new deadline is the later of the current deadline and `:now` plus
+  `:lease_for` seconds. A heartbeat never shortens an active lease.
+
   The heartbeat is rejected before writing when the claim token is stale, the
   claim has expired, or the dispatch-agent projection is not currently claimed.
   """
@@ -610,7 +613,9 @@ defmodule Jizoku.Runtime.DispatchAgent do
            current_claim(projection, runnable_key, claim_id, claim_token, heartbeat_options.now),
          :ok <- ensure_run_not_continuation_fenced(projection, attempt.run_id),
          :ok <- active_run(storage, attempt.run_id),
-         lease_until = DateTime.add(heartbeat_options.now, heartbeat_options.lease_for, :second),
+         proposed = DateTime.add(heartbeat_options.now, heartbeat_options.lease_for, :second),
+         lease_until =
+           if(after?(proposed, attempt.lease_until), do: proposed, else: attempt.lease_until),
          {:ok, heartbeat_entry} <-
            DispatchProtocol.new_entry(:attempt_heartbeat, %{
              run_id: attempt.run_id,

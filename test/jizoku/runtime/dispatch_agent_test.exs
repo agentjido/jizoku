@@ -749,6 +749,27 @@ defmodule Jizoku.Runtime.DispatchAgentTest do
     refute heartbeat_entry.data.claim_token_hash == claim_token
   end
 
+  test "a heartbeat with the default duration preserves a longer lease" do
+    claim = claim_for(600)
+    assert_lease_preserved(claim, now: DateTime.add(@visible_at, 5))
+  end
+
+  test "a shorter heartbeat cannot move the deadline earlier" do
+    claim = claim_for(60)
+    assert_lease_preserved(claim, now: DateTime.add(@visible_at, 5), lease_for: 10)
+  end
+
+  test "an older heartbeat on the latest revision preserves an extension" do
+    claim = claim_for(60)
+    assert {:ok, extended} = heartbeat(claim, now: DateTime.add(@visible_at, 30), lease_for: 60)
+    assert extended.lease_until == DateTime.add(@visible_at, 90)
+
+    assert_lease_preserved(Map.merge(claim, extended),
+      now: DateTime.add(@visible_at, 5),
+      lease_for: 60
+    )
+  end
+
   test "completes the current claim with a durable result" do
     assert {:ok, scheduled_entry} =
              DispatchProtocol.new_entry(:attempt_scheduled, scheduled_attrs())
@@ -1224,6 +1245,41 @@ defmodule Jizoku.Runtime.DispatchAgentTest do
 
     assert {:error, {:invalid_journal_entry, 0, :missing_data}} =
              DispatchAgent.rebuild(@storage, "default")
+  end
+
+  defp claim_for(seconds) do
+    {:ok, scheduled} = DispatchProtocol.new_entry(:attempt_scheduled, scheduled_attrs())
+    {:ok, _thread} = Journal.append_entries(@storage, [scheduled])
+    {:ok, agent} = DispatchAgent.rebuild(@storage, "default")
+
+    {:ok, claim} =
+      DispatchAgent.claim_next(@storage, agent, "worker_1", now: @visible_at, lease_for: seconds)
+
+    claim
+  end
+
+  defp heartbeat(claim, opts) do
+    DispatchAgent.heartbeat(
+      @storage,
+      claim.agent,
+      @runnable_key,
+      claim.claim_id,
+      claim.claim_token,
+      opts
+    )
+  end
+
+  defp assert_lease_preserved(claim, opts) do
+    assert {:ok, update} = heartbeat(claim, opts)
+    assert update.lease_until == claim.lease_until
+    assert update.attempt.lease_until == claim.lease_until
+    assert {:ok, rebuilt} = DispatchAgent.rebuild(@storage, "default")
+    assert rebuilt.state.projection.attempts[@runnable_key].lease_until == claim.lease_until
+
+    assert {:ok, :none} =
+             DispatchAgent.claim_next(@storage, rebuilt, "worker_2",
+               now: DateTime.add(claim.lease_until, -1)
+             )
   end
 
   defp scheduled_attrs(attrs \\ %{}) do
