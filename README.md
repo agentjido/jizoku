@@ -67,7 +67,7 @@ workflow, starting a durable run, executing work, and inspecting the result.
 | Integrate Jizoku into an existing application | [Getting Started guide](docs/getting_started.md) |
 | Review a complete working example | [Minimal host app](examples/minimal_host_app/README.md) |
 | Add backend-owned delivery and leases | [Bedrock minimal host app](examples/bedrock_minimal_host_app/README.md) |
-| Review a small external OTP host app | [The Beacon](https://github.com/ccarvalho-eng/the-beacon) |
+| Review a small external OTP host app | [The Beacon](https://github.com/cristianodabc/the-beacon) |
 
 The written guide covers installation, workflow creation, execution, run
 inspection, retries, manual gates, cron triggers, and Bedrock-backed leases.
